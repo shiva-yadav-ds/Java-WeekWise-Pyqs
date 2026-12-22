@@ -4,20 +4,20 @@
  */
 
 const WEEKS_DATA = [
-  { id: 1, name: "Week-1", pdf: "output/pdf/Java_week_1_QP.pdf", size: "2 MB" },
-  { id: 2, name: "Week-2", pdf: "output/pdf/Java_week_2_QP.pdf", size: "6 MB" },
-  { id: 3, name: "Week-3", pdf: "output/pdf/Java_week_3_QP.pdf", size: "31 MB" },
-  { id: 4, name: "Week-4", pdf: "output/pdf/Java_week_4_QP.pdf", size: "34 MB" },
-  { id: 5, name: "Week-5", pdf: "output/pdf/Java_week_5_QP.pdf", size: "17 MB" },
-  { id: 6, name: "Week-6", pdf: "output/pdf/Java_week_6_QP.pdf", size: "21 MB" },
-  { id: 7, name: "Week-7", pdf: "output/pdf/Java_week_7_QP.pdf", size: "18 MB" },
-  { id: 8, name: "Week-8", pdf: "output/pdf/Java_week_8_QP.pdf", size: "22 MB" },
-  { id: 9, name: "Week-9", pdf: "output/pdf/Java_week_9_QP.pdf", size: "8 MB" },
-  { id: 10, name: "Week-10", pdf: "output/pdf/Java_week_10_QP.pdf", size: "2 MB" },
-  { id: 11, name: "Week-11", pdf: "output/pdf/Java_week_11_QP.pdf", size: "10 MB" },
-  { id: 12, name: "Week-12", pdf: "output/pdf/Java_week_12_QP.pdf", size: "8 MB" }
+  { id: 1, name: "Week-1", pdf: "output/pdf/Java_week_1_QP.pdf", size: "4 MB" },
+  { id: 2, name: "Week-2", pdf: "output/pdf/Java_week_2_QP.pdf", size: "12 MB" },
+  { id: 3, name: "Week-3", pdf: "output/pdf/Java_week_3_QP.pdf", size: "45 MB" },
+  { id: 4, name: "Week-4", pdf: "output/pdf/Java_week_4_QP.pdf", size: "56 MB" },
+  { id: 5, name: "Week-5", pdf: "output/pdf/Java_week_5_QP.pdf", size: "27 MB" },
+  { id: 6, name: "Week-6", pdf: "output/pdf/Java_week_6_QP.pdf", size: "39 MB" },
+  { id: 7, name: "Week-7", pdf: "output/pdf/Java_week_7_QP.pdf", size: "31 MB" },
+  { id: 8, name: "Week-8", pdf: "output/pdf/Java_week_8_QP.pdf", size: "45 MB" },
+  { id: 9, name: "Week-9", pdf: "output/pdf/Java_week_9_QP.pdf", size: "18 MB" },
+  { id: 10, name: "Week-10", pdf: "output/pdf/Java_week_10_QP.pdf", size: "4 MB" },
+  { id: 11, name: "Week-11", pdf: "output/pdf/Java_week_11_QP.pdf", size: "20 MB" },
+  { id: 12, name: "Week-12", pdf: "output/pdf/Java_week_12_QP.pdf", size: "16 MB" }
 ];
-const PDF_VERSION = "0558fa470249";
+const PDF_VERSION = "443158d5f816";
 const pdfUrl = week => `${week.pdf}?v=${PDF_VERSION}`;
 
 // App State
@@ -50,6 +50,11 @@ const PDF_MEMORY_LIMIT = 3;
 const pdfMemory = new Map(); // PDF url -> object URL of the downloaded file
 let pdfSlowTimer = null;
 let pdfAbort = null;
+
+// Scratch-to-reveal reader (scratch.html): answers stay covered until scratched.
+// Set to false to go back to the browser's own PDF viewer.
+const USE_SCRATCH_READER = true;
+document.body.classList.toggle("reader-on", USE_SCRATCH_READER); // the reader has its own bar
 
 const pdfStatus = document.createElement("div");
 pdfStatus.className = "pdf-status";
@@ -115,6 +120,16 @@ async function loadPdf(week) {
   clearTimeout(pdfSlowTimer);
   pdfAbort?.abort();
   const url = resolvePdf(week);
+
+  if (USE_SCRATCH_READER) {
+    const readerUrl = `scratch.html?week=${week.id}&v=${PDF_VERSION}`;
+    hidePdfStatus();
+    pdfFrame.hidden = false;
+    if (pdfFrame.dataset.src === readerUrl) return; // this week is already open
+    pdfFrame.dataset.src = readerUrl;
+    pdfFrame.src = readerUrl;
+    return;
+  }
 
   if (!canShowPdfInline) {
     pdfFrame.removeAttribute("src");
@@ -189,10 +204,8 @@ const currentWeekTitle = document.getElementById("currentWeekTitle");
 const btnCollapseDrawer = document.getElementById("btnCollapseDrawer");
 const btnHeaderHome = document.getElementById("btnHeaderHome");
 const btnPdfHome = document.getElementById("btnPdfHome");
-const btnToggleDrawer = document.getElementById("btnToggleDrawer");
 
 const btnDownloadPdf = document.getElementById("btnDownloadPdf");
-const btnNewTabPdf = document.getElementById("btnNewTabPdf");
 const btnFullscreenPdf = document.getElementById("btnFullscreenPdf");
 const subjectLinks = document.getElementById("subjectLinks");
 const subjectScrollPrev = document.getElementById("subjectScrollPrev");
@@ -405,10 +418,6 @@ function attachEventListeners() {
     btnPdfHome.addEventListener("click", returnToCenter);
   }
 
-  if (btnToggleDrawer) {
-    btnToggleDrawer.addEventListener("click", () => toggleDrawer());
-  }
-
   // PDF Action Controls
   if (btnDownloadPdf) {
     btnDownloadPdf.addEventListener("click", () => {
@@ -420,14 +429,6 @@ function attachEventListeners() {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-    });
-  }
-
-  if (btnNewTabPdf) {
-    btnNewTabPdf.addEventListener("click", () => {
-      const week = WEEKS_DATA.find(w => w.id === currentWeekId);
-      if (!week) return;
-      window.open(pdfUrl(week), "_blank");
     });
   }
 
