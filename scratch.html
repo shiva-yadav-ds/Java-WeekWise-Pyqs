@@ -42,6 +42,7 @@
     #pages { padding: calc(var(--bar) + var(--gap)) var(--gap) var(--gap); width: max-content; min-width: 100%; outline: none; }
     .page { position: relative; margin: 0 0 var(--gap); background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); overflow: hidden; isolation: isolate; }
     .page > canvas.sheet, .page > canvas.ink { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .page > canvas.detail { position: absolute; }
     .page > canvas.ink { z-index: 3; pointer-events: none; mix-blend-mode: multiply; }
     .page > .note { position: absolute; inset: 0; display: grid; place-items: center; color: #5f666d; font-weight: 500; }
     .cover { position: absolute; z-index: 2; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -102,10 +103,10 @@
   <div id="message" role="status"></div>
   <div id="toast" role="status" hidden></div>
 
-  <!-- unsharp mask: brings back the edges of code pictures after they are resized -->
+  <!-- unsharp mask: brings back the edges of small text and of enlarged code pictures; its numbers are set where it is used -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="sharpen" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
     <feGaussianBlur id="soften" in="SourceGraphic" stdDeviation="0.9" result="soft"/>
-    <feComposite in="SourceGraphic" in2="soft" operator="arithmetic" k2="1.9" k3="-0.9"/>
+    <feComposite id="edges" in="SourceGraphic" in2="soft" operator="arithmetic" k2="1.9" k3="-0.9"/>
   </filter></svg>
 
   <script type="module">
@@ -120,6 +121,7 @@
     const CLEAR_AT = 0.55;          // share of a cover that must be erased before it goes away
     const NEAR = "1200px 0px";      // pages this close to the screen are drawn, others are freed
     const MAX_PIXELS = 16e6;        // canvas limit of phone browsers
+    const BASE_PIXELS = 8e6;        // a page above that limit is drawn this large, plus a full-size piece for the screen
     const ZOOM_MIN = 0.5, ZOOM_MAX = 4, ZOOM_STEP = 1.2;
 
     const $ = id => document.getElementById(id);
@@ -234,8 +236,6 @@
         const c = document.createElement("canvas");
         c.className = "cover";
         c.style.cssText = `left:${b.x / p.w * 100}%;top:${b.y / p.h * 100}%;width:${b.w / p.w * 100}%;height:${b.h / p.h * 100}%`;
-        c.width = Math.max(8, Math.round(b.w * 3));
-        c.height = Math.max(8, Math.round(b.h * 3));
         if (i === 0) {
           c.tabIndex = 0;
           c.setAttribute("role", "button");
@@ -243,6 +243,14 @@
         }
         return c;
       });
+      let detail = 0;               // canvas pixels per PDF point
+      const resize = d => {
+        detail = d;
+        parts.forEach((c, i) => {
+          c.width = Math.max(8, Math.round(answer.boxes[i].w * d));
+          c.height = Math.max(8, Math.round(answer.boxes[i].h * d));
+        });
+      };
       const paint = () => parts.forEach((c, i) => {
         const g = c.getContext("2d", { willReadFrequently: true });
         g.globalCompositeOperation = "source-over";
@@ -256,8 +264,14 @@
         g.fillText("Scratch here", c.width / 2, c.height / 2 + 1);
       });
       const cover = {
-        rest: answer.rest, parts, done: false,
-        hide() { paint(); cover.done = false; parts.forEach(c => { c.hidden = false; }); },
+        rest: answer.rest, parts, done: false, touched: false,
+        sharp(scale) {              // match the zoom, unless the reader is already scratching here
+          const d = Math.min(9, Math.max(3, Math.ceil(scale)));
+          if (d === detail || cover.touched) return;
+          resize(d);
+          paint();
+        },
+        hide() { paint(); cover.done = cover.touched = false; parts.forEach(c => { c.hidden = false; }); },
         reveal() {
           const focused = parts.includes(document.activeElement);
           cover.done = true;
@@ -276,6 +290,7 @@
         return clear / all;
       };
       const scratch = (x, y, from = last) => {
+        cover.touched = true;
         for (const c of parts) {
           const r = c.getBoundingClientRect(), edge = c.clientLeft;     // edge: the invisible touch border
           const left = r.left + edge, top = r.top + edge, high = r.height - 2 * edge;
@@ -323,7 +338,7 @@
           cover.reveal();
         });
       }
-      paint();
+      cover.sharp(fullWidth(p) / p.w);
       p.el.append(...parts);
       p.covers.push(cover);
     }
@@ -345,26 +360,115 @@
       fitScale = Math.min(scroller.clientWidth - 2 * snap(10), 1000) / widest;
     }
 
-    // canvas pixels for a page: one per screen pixel (never more than 2 per CSS pixel)
-    function pixels(p) {
-      const w = snap(p.w * fitScale * zoom) * dpr, h = snap(p.h * fitScale * zoom) * dpr;
-      const k = Math.min(1, 2 / dpr, Math.sqrt(MAX_PIXELS / (w * h)));
+    // canvas pixels for a page: one per screen pixel, as far as the limit allows
+    const fullWidth = p => Math.round(snap(p.w * fitScale * zoom) * dpr);
+    const fullHeight = p => Math.round(snap(p.h * fitScale * zoom) * dpr);
+    const tooLarge = p => fullWidth(p) * fullHeight(p) > MAX_PIXELS;
+    function pixels(p, limit = MAX_PIXELS) {
+      const w = fullWidth(p), h = fullHeight(p), k = Math.min(1, Math.sqrt(limit / (w * h)));
       return [Math.round(w * k), Math.round(h * k)];
     }
 
-    // the pictures of code in the papers have about 2 pixels per PDF point: the more they are enlarged, the wider the softness to undo
-    function sharpen(sheet, scale) {
-      const out = document.createElement("canvas");
-      const g = out.getContext("2d", { alpha: false });
-      if (!("filter" in g)) return sheet;       // Safari: keep the plain drawing
-      out.className = "sheet";
-      out.width = sheet.width;
-      out.height = sheet.height;
-      $("soften").setAttribute("stdDeviation", Math.min(2.5, Math.max(.6, scale * .44)).toFixed(2));
+    // everything drawn on g after this gets sharper edges (browsers without canvas filters: no change)
+    function sharpen(g, softness, amount) {
+      $("soften").setAttribute("stdDeviation", softness.toFixed(2));
+      $("edges").setAttribute("k2", (1 + amount).toFixed(2));
+      $("edges").setAttribute("k3", (-amount).toFixed(2));
       g.filter = "url(#sharpen)";
-      g.drawImage(sheet, 0, 0);
-      sheet.width = sheet.height = 0;
+    }
+
+    // PDF.js enlarges pictures into hard squares. Draw them smoothly instead, then bring the edges back:
+    // the more a picture is enlarged, the wider the softness to undo.
+    function smoothPictures(g) {
+      const plain = g.drawImage;
+      g.imageSmoothingQuality = "high";
+      Object.defineProperty(g, "imageSmoothingEnabled", { get: () => true, set() {} });
+      g.drawImage = function (img, ...at) {
+        const m = g.getTransform(), [sx, sy, sw, sh, dx, dy, dw, dh] = at;
+        const grow = at.length === 8 ? Math.min(dw * m.a / sw, dh * m.d / sh) : 0;
+        if (m.b || m.c || !(grow > 1.05) || sw < 4 || sh < 4 || !("filter" in g)) return plain.call(g, img, ...at);
+        // only the part that falls on this canvas, with room for the blur
+        const x = dx * m.a + m.e, y = dy * m.d + m.f, room = Math.ceil(grow * 3) + 2;
+        const x0 = Math.floor(Math.max(x, -room)), y0 = Math.floor(Math.max(y, -room));
+        const x1 = Math.ceil(Math.min(x + dw * m.a, g.canvas.width + room)), y1 = Math.ceil(Math.min(y + dh * m.d, g.canvas.height + room));
+        if (x1 <= x0 || y1 <= y0) return;
+        const piece = document.createElement("canvas");
+        piece.width = x1 - x0;
+        piece.height = y1 - y0;
+        const pg = piece.getContext("2d");
+        pg.imageSmoothingQuality = "high";
+        sharpen(pg, grow * .7, Math.min(1.6, (grow - 1) * 1.6));
+        pg.drawImage(img, sx, sy, sw, sh, x - x0, y - y0, dw * m.a, dh * m.d);
+        g.save();
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        plain.call(g, piece, x0, y0);
+        g.restore();
+        piece.width = piece.height = 0;
+      };
+    }
+
+    // a canvas with the part x, y, w, h of a page that is `width` pixels wide; keep(task) receives the running task
+    async function render(p, page, width, [x, y, w, h], keep) {
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const g = canvas.getContext("2d", { alpha: false });
+      smoothPictures(g);
+      const task = page.render({ canvasContext: g, viewport: page.getViewport({ scale: width / p.w, offsetX: -x, offsetY: -y }) });
+      keep(task);
+      try { await task.promise; } catch (error) { canvas.width = canvas.height = 0; throw error; }
+      // small text is thin and grey: make it darker, less and less as it grows
+      const amount = Math.min(.9, (4 - width / p.w) * .47);
+      if (amount < .05 || !("filter" in g)) return canvas;
+      const out = document.createElement("canvas");
+      out.width = w;
+      out.height = h;
+      const og = out.getContext("2d", { alpha: false });
+      sharpen(og, .9, amount);
+      og.drawImage(canvas, 0, 0);
+      canvas.width = canvas.height = 0;
       return out;
+    }
+
+    function dropDetail(p) {
+      p.detailTask?.cancel();
+      p.detailTask = null;
+      if (!p.detail) return;
+      p.detail.canvas.width = p.detail.canvas.height = 0;
+      p.detail.canvas.remove();
+      p.detail = null;
+    }
+
+    // far zoomed in: the part of the page on screen is drawn again, one canvas pixel per screen pixel
+    async function drawDetail(p) {
+      if (!p.near || !p.sheet || !tooLarge(p)) { dropDetail(p); return; }
+      const W = fullWidth(p), H = fullHeight(p), r = p.el.getBoundingClientRect();
+      const clip = (v, max) => Math.min(max, Math.max(0, Math.round(v * dpr)));
+      const see = [clip(-r.left, W), clip(-r.top, H), clip(scroller.clientWidth - r.left, W), clip(window.innerHeight - r.top, H)];
+      if (see[2] <= see[0] || see[3] <= see[1]) { dropDetail(p); return; }
+      const has = p.detail;
+      if (has && has.W === W && see[0] >= has.at[0] && see[1] >= has.at[1] && see[2] <= has.at[2] && see[3] <= has.at[3]) return;
+      const roomX = Math.round(scroller.clientWidth * dpr * .15), roomY = Math.round(window.innerHeight * dpr * .4);
+      const at = [Math.max(0, see[0] - roomX), Math.max(0, see[1] - roomY), Math.min(W, see[2] + roomX), Math.min(H, see[3] + roomY)];
+      p.detailTask?.cancel();
+      let mine = null;
+      try {
+        const page = await pdf.getPage(p.n);
+        const canvas = await render(p, page, W, [at[0], at[1], at[2] - at[0], at[3] - at[1]], task => { p.detailTask?.cancel(); mine = p.detailTask = task; });
+        if (p.detailTask !== mine || !p.near || !p.sheet || W !== fullWidth(p)) { canvas.width = canvas.height = 0; return; }
+        dropDetail(p);
+        canvas.className = "detail";
+        Object.assign(canvas.style, { left: `${at[0] / W * 100}%`, top: `${at[1] / H * 100}%`, width: `${(at[2] - at[0]) / W * 100}%`, height: `${(at[3] - at[1]) / H * 100}%` });
+        p.sheet.after(canvas);
+        p.detail = { canvas, W, at };
+      } catch (error) {
+        if (error?.name !== "RenderingCancelledException") console.error(error);   // the page itself is still there
+      }
+    }
+    let detailTimer = null;
+    function detailSoon() {
+      clearTimeout(detailTimer);
+      detailTimer = setTimeout(() => pages.forEach(p => { if (p.near) drawDetail(p); }), 100);
     }
 
     async function draw(p) {
@@ -380,23 +484,18 @@
           if (!p.covers) { p.covers = []; answers.forEach(a => addCover(p, a)); }
         }
         if (stale()) return;
-        const [width, height] = pixels(p);
-        const view = page.getViewport({ scale: width / p.w });
-        const sheet = document.createElement("canvas");
-        sheet.className = "sheet";
-        sheet.width = width;
-        sheet.height = height;
-        const g = sheet.getContext("2d", { alpha: false });
-        g.imageSmoothingQuality = "high";
+        p.covers.forEach(c => c.sharp(fullWidth(p) / p.w));
+        const [width, height] = pixels(p, tooLarge(p) ? BASE_PIXELS : MAX_PIXELS);
         p.task?.cancel();
-        p.task = page.render({ canvasContext: g, viewport: view });
-        await p.task.promise;
+        const sheet = await render(p, page, width, [0, 0, width, height], task => { p.task = task; });
         if (stale()) { sheet.width = sheet.height = 0; return; }
-        free(p);
-        p.sheet = sharpen(sheet, width / p.w);
+        free(p, true);
+        sheet.className = "sheet";
+        p.sheet = sheet;
         p.el.querySelector(".note")?.remove();
         p.el.prepend(p.sheet);
         paintInk(p);
+        drawDetail(p);
       } catch (error) {
         if (error?.name === "RenderingCancelledException" || stale()) return;
         console.error(error);
@@ -406,7 +505,8 @@
       }
     }
 
-    function free(p) {
+    function free(p, redrawn = false) {
+      if (!redrawn || !tooLarge(p)) dropDetail(p);
       if (p.ink && !p.near) { p.ink.width = p.ink.height = 0; p.ink.remove(); p.ink = null; }
       if (!p.sheet) return;
       p.sheet.width = p.sheet.height = 0;
@@ -460,7 +560,8 @@
       $("zoomFit").textContent = `${Math.round(zoom * 100)}%`;
       showPageNumber();
     }
-    const setZoom = z => relayout(() => { zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)); });
+    const ratioChanged = () => dpr !== (window.devicePixelRatio || 1);
+    const setZoom = z => relayout(() => { zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)); if (ratioChanged()) fit(); });
 
     function setAll(show) {
       root.classList.toggle("show-all", show);
@@ -816,13 +917,23 @@
       window.addEventListener("scroll", () => {
         if (ticking) return;
         ticking = true;
-        requestAnimationFrame(() => { ticking = false; showPageNumber(); });
+        requestAnimationFrame(() => { ticking = false; showPageNumber(); if (ratioChanged()) relayout(fit); });
+        detailSoon();
       }, { passive: true });
       window.addEventListener("resize", () => {
-        if (scroller.clientWidth === width && dpr === (window.devicePixelRatio || 1)) return;
+        if (scroller.clientWidth === width && !ratioChanged()) return;
         width = scroller.clientWidth;
         relayout(fit);
       });
+      // browser zoom, or a move to another monitor: the size of a screen pixel changes, sometimes without a resize
+      (function watchRatio() {
+        const r = window.devicePixelRatio || 1;
+        matchMedia(`(min-resolution: ${r - .005}dppx) and (max-resolution: ${r + .005}dppx)`).addEventListener?.("change", () => {
+          width = scroller.clientWidth;
+          relayout(fit);
+          watchRatio();
+        }, { once: true });
+      })();
     }
     start();
   </script>
