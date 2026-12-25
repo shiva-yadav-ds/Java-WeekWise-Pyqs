@@ -63,7 +63,10 @@ def read_week(week):
         if m[1]:
             exam = m[1]
             continue
-        end = group_end(tex, tex.index("{", tex.index("\\srcans", m.start())))
+        answer = re.compile(r"\\srcans(note)?(?=\{)").search(tex, m.start())
+        end = group_end(tex, answer.end())
+        if answer[1]:                                # the remark that is printed under this answer
+            end = group_end(tex, end)
         questions.append({"week": week, "number": int(m[2]), "exam": exam, "tex": tex[m.start():end]})
     left = tex
     for q in questions:

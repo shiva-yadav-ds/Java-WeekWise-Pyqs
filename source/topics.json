@@ -231,7 +231,7 @@
 {"id": "S48-Q304", "week": 3, "number": 69, "exam": "2024 Sept01 ET (AN)", "topic": "equals", "also": ["type-casting"], "fingerprint": "4c30d63518f7"},
 {"id": "S48-Q306", "week": 3, "number": 70, "exam": "2024 Sept01 ET (AN)", "topic": "type-casting", "also": [], "fingerprint": "ac2473e36a4a"},
 {"id": "S19-Q2", "week": 3, "number": 71, "exam": "2024 Sept01 ET", "topic": "overriding-dispatch", "also": [], "fingerprint": "c99bbcdcbdc9"},
-{"id": "S19-Q3", "week": 3, "number": 72, "exam": "2024 Sept01 ET", "topic": "equals", "also": ["type-casting"], "fingerprint": "e77d65f9aa33"},
+{"id": "S19-Q3", "week": 3, "number": 72, "exam": "2024 Sept01 ET", "topic": "equals", "also": ["type-casting"], "fingerprint": "8c58ce7351f6"},
 {"id": "S19-Q5", "week": 3, "number": 73, "exam": "2024 Sept01 ET", "topic": "type-casting", "also": ["overriding-dispatch"], "fingerprint": "e090a68586c3"},
 {"id": "S16-Q3", "week": 3, "number": 74, "exam": "2024 July07 Quiz-1", "topic": "oop-concepts", "also": [], "fingerprint": "c78f8f6a985f"},
 {"id": "S16-Q6", "week": 3, "number": 75, "exam": "2024 July07 Quiz-1", "topic": "overriding-dispatch", "also": [], "fingerprint": "54d96bbdc2c9"},

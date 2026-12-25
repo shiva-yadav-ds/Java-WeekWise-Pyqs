@@ -159,6 +159,7 @@
     const pdfPath = week => `output/pdf/Java_week_${week}_QP.pdf`;
     const TOPIC_INDEX = "data/topics.json";
     const ANSWER_TAG = /\[\s*(?:Source\s+)?Ans\s*:/gi;
+    const SOURCE_NOTE = /Source\s+note\s*:/gi;                      // the remark under an answer: it gives the answer away too
     const CLEAR_AT = 0.55;          // share of a cover that must be erased before it goes away
     const NEAR = "1200px 0px";      // pages this close to the screen are drawn, others are freed
     const MAX_PIXELS = 16e6;        // canvas limit of phone browsers
@@ -418,6 +419,21 @@
       return lines.map(l => ({ x: l.x0 - pad, y: l.y0 - pad / 2, w: l.x1 - l.x0 + 2 * pad, h: l.y1 - l.y0 + pad }));
     }
 
+    // a source note runs on until the next clear gap between two lines
+    function noteRanges(text, spans) {
+      return [...text.matchAll(SOURCE_NOTE)].map(m => {
+        let to = m.index, low = null;
+        for (const span of spans) {
+          if (span.to <= m.index) continue;
+          const y = span.it.transform[5];
+          if (low !== null && low - y > 17) break;
+          if (span.it.str.trim()) low = Math.min(low ?? y, y);
+          to = span.to;
+        }
+        return { from: m.index, to, note: true };
+      });
+    }
+
     async function findAnswers(p, view) {
       const { text, spans } = await pageText(p.n);
       const ranges = answerRanges(text);
@@ -429,7 +445,16 @@
           if (end > 0) ranges.unshift({ from: 0, to: end, rest: true });
         }
       }
-      return ranges.map(r => ({ rest: r.rest, boxes: boxesFor(r, spans, view) })).filter(a => a.boxes.length);
+      ranges.push(...noteRanges(text, spans));
+      ranges.sort((a, b) => a.from - b.from);
+      return ranges.map(r => {
+        let boxes = boxesFor(r, spans, view);
+        if (r.note && boxes.length) {   // one cover over the whole note
+          const x = Math.min(...boxes.map(b => b.x)), y = Math.min(...boxes.map(b => b.y));
+          boxes = [{ x, y, w: Math.max(...boxes.map(b => b.x + b.w)) - x, h: Math.max(...boxes.map(b => b.y + b.h)) - y }];
+        }
+        return { rest: r.rest, note: r.note, boxes };
+      }).filter(a => a.boxes.length);
     }
 
     /* ---------- covers ---------- */
@@ -443,7 +468,7 @@
         if (i === 0) {
           c.tabIndex = 0;
           c.setAttribute("role", "button");
-          c.setAttribute("aria-label", "Hidden answer. Scratch it, or press Enter to show it.");
+          c.setAttribute("aria-label", answer.note ? "Hidden note about the answer. It opens with the answer." : "Hidden answer. Scratch it, or press Enter to show it.");
         }
         return c;
       });
@@ -460,12 +485,13 @@
         g.globalCompositeOperation = "source-over";
         g.fillStyle = "#000";
         g.fillRect(0, 0, c.width, c.height);
-        g.font = `600 ${Math.round(c.height * .52)}px "Inter", "Segoe UI", system-ui, sans-serif`;
-        if (i || g.measureText("Scratch here").width > c.width - 12) return;
+        const label = answer.note ? "Note: opens with the answer" : "Scratch here";
+        g.font = `600 ${Math.round(answer.note ? 8 * detail : c.height * .52)}px "Inter", "Segoe UI", system-ui, sans-serif`;
+        if (i || g.measureText(label).width > c.width - 12) return;
         g.fillStyle = "#cfd6dd";
         g.textAlign = "center";
         g.textBaseline = "middle";
-        g.fillText("Scratch here", c.width / 2, c.height / 2 + 1);
+        g.fillText(label, c.width / 2, c.height / 2 + 1);
       });
       const cover = {
         rest: answer.rest, parts, done: false, touched: false,
@@ -481,6 +507,7 @@
           cover.done = true;
           parts.forEach(c => { c.hidden = true; });
           if (focused) root.focus({ preventScroll: true });
+          cover.then?.reveal();       // the source note under this answer
         }
       };
 
@@ -544,6 +571,7 @@
       }
       cover.sharp(fullWidth(p) / p.w);
       p.el.append(...parts);
+      if (answer.note && p.covers.length) p.covers.at(-1).then = cover;
       p.covers.push(cover);
     }
 

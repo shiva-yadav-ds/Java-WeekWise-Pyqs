@@ -17,7 +17,7 @@ const WEEKS_DATA = [
   { id: 11, name: "Week-11", pdf: "output/pdf/Java_week_11_QP.pdf", size: "20 MB" },
   { id: 12, name: "Week-12", pdf: "output/pdf/Java_week_12_QP.pdf", size: "16 MB" }
 ];
-const PDF_VERSION = "443158d5f816";
+const PDF_VERSION = "d5ebe90baeea";
 const pdfUrl = week => `${week.pdf}?v=${PDF_VERSION}`;
 const ANALYSIS_VERSION = "1";
 const ANALYSIS_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M8 17v-5"/><path d="M13 17V8"/><path d="M18 17V5"/></svg>`;
